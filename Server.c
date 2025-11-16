@@ -4,9 +4,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include <string.h>
-#include <netdb.h>
 #include <arpa/inet.h>
-#include <strings.h>
 
 #define PORT 4444
 #define BACKLOG 10
@@ -17,93 +15,96 @@ int main(int argc, char **argv) {
     int serverSock, clientSock;
     int recvStatus, sendStatus;
     int bindStatus, listenStatus;
-    /*---- Preparing the address card ----*/
+
     struct sockaddr_in serverAddr, clientAddr;
     socklen_t clientAddrLen = sizeof(clientAddr);
-    
-    char recvBuffer[BUFFER_SIZE] , sendBuffer[BUFFER_SIZE];
-    pid_t processID;
-    /*---- Fill in the address information ----*/
+
+    char recvBuffer[BUFFER_SIZE], sendBuffer[BUFFER_SIZE];
+    pid_t childPID;
+
+    /* Configure server address */
     memset(&serverAddr, 0, sizeof(serverAddr));
     serverAddr.sin_family      = AF_INET;
     serverAddr.sin_port        = htons(PORT);
     serverAddr.sin_addr.s_addr = htonl(INADDR_ANY);
-    /*---- Create a socket TCP ----*/
+
+    /* Create TCP socket */
     serverSock = socket(AF_INET, SOCK_STREAM, 0);
     if (serverSock < 0) {
-        perror("Failed to create socket");
+        perror("Socket creation failed");
         exit(EXIT_FAILURE);
     }
-    /*---- Connect socket in IPv4 & PORT ----*/
-    bindStatus = bind(serverSock, (struct sockaddr *)&serverAddr, sizeof(serverAddr));
-    if (bindStatus == -1) {
-        perror("Failed to bind socket");
+
+    /* Bind socket to the port */
+    bindStatus = bind(serverSock, (struct sockaddr*)&serverAddr, sizeof(serverAddr));
+    if (bindStatus < 0) {
+        perror("Bind failed");
         exit(EXIT_FAILURE);
     }
-    /*---- Make the server listen ----*/
+
+    /* Start listening for clients */
     listenStatus = listen(serverSock, BACKLOG);
-    if (listenStatus == -1) {
-        perror("Failed to listen");
+    if (listenStatus < 0) {
+        perror("Listen failed");
         exit(EXIT_FAILURE);
     }
 
-    printf("Server is running and waiting for a client...\n");
-   /*---- Accept the connection ----*/
-    clientSock = accept(serverSock, (struct sockaddr *)&clientAddr, &clientAddrLen);
-    if (clientSock < 0) {
-        perror("Failed to accept client");
-        exit(EXIT_FAILURE);
-    }
-    /*---- Create a process ----*/
-    processID = fork();
-    if (processID == -1) {
-        perror("Failed to fork process");
-        exit(EXIT_FAILURE);
-    }
-    
-    if (processID == 0) {
-        // Lock the server socket
-        close(serverSock);
+    printf("Server is running on port %d...\n", PORT);
 
-        while (1) {
+    while (1) {
 
-            memset(recvBuffer, 0, sizeof(recvBuffer));
-
-            recvStatus = recv(clientSock, recvBuffer, sizeof(recvBuffer), 0);
-
-            if (recvStatus <= 0) {
-                printf("Client disconnected or an error occurred.\n");
-                break;
-            }
-
-            printf("Client: %s\n", recvBuffer);
+        /* Accept incoming client */
+        clientSock = accept(serverSock, (struct sockaddr*)&clientAddr, &clientAddrLen);
+        if (clientSock < 0) {
+            perror("Accept failed");
+            continue;
         }
 
+        printf("Client connected: %s\n", inet_ntoa(clientAddr.sin_addr));
+
+        /* Fork a new process for the connected client */
+        childPID = fork();
+        if (childPID < 0) {
+            perror("Fork failed");
+            close(clientSock);
+            continue;
+        }
+
+        /* Child process handles communication */
+        if (childPID == 0) {
+            close(serverSock);
+
+            while (1) {
+
+                /* Receive data from client */
+                memset(recvBuffer, 0, BUFFER_SIZE);
+                recvStatus = recv(clientSock, recvBuffer, BUFFER_SIZE, 0);
+
+                if (recvStatus <= 0) {
+                    printf("Client disconnected.\n");
+                    close(clientSock);
+                    exit(0);
+                }
+
+                printf("Client: %s\n", recvBuffer);
+
+                /* Simple UX improvement: send clear server response */
+                printf("Enter reply: ");
+                fgets(sendBuffer, BUFFER_SIZE, stdin);
+
+                sendStatus = send(clientSock, sendBuffer, strlen(sendBuffer), 0);
+
+                if (sendStatus < 0) {
+                    perror("Send failed");
+                    close(clientSock);
+                    exit(0);
+                }
+            }
+        }
+
+        /* Parent process closes client socket and waits for others */
         close(clientSock);
-        exit(0);
     }
-
-    else {
-        
-
-        while (1) {
-           
-            memset(sendBuffer, 0, sizeof(sendBuffer));
-            printf("Enter message: ");
-            fgets(sendBuffer, BUFFER_SIZE, stdin);
-
-            sendStatus = send(clientSock, sendBuffer, strlen(sendBuffer), 0);
-
-            if (sendStatus <= 0) {
-                printf("Failed to send message or client closed the connection.\n");
-                break;
-            }
-
-            printf("Message sent successfully.\n");
-        }
-
-    }
-  
 
     return 0;
 }
