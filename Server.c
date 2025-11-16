@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
     }
 
     else {
-        close(clientSock);
+        
 
         while (1) {
            
@@ -103,8 +103,7 @@ int main(int argc, char **argv) {
         }
 
     }
-    close(serverSock);
-    exit(0);
+  
 
     return 0;
 }
